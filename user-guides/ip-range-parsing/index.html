@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -33,10 +33,10 @@
       
     
     
-      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
       
         
-        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
       
       
 
@@ -1532,6 +1532,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#sizing-the-target-range" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sizing the target range
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#worked-examples" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2144,25 +2155,37 @@
 <li>For each IP in the parsed list, sends a unicast copy to <code>&lt;ip&gt;:49002</code>.</li>
 </ol>
 <p>So a list of 10 IPs means 10 <code>sendto</code> calls per tick. At 1 Hz that's 10 packets/sec - trivial bandwidth.</p>
+<p>XGPS output is capped at about one packet per second per destination, however fast the upstream GPS source feeds the emulator, so these per-tick numbers hold in every mode.</p>
+<h2 id="sizing-the-target-range">Sizing the target range<a class="headerlink" href="#sizing-the-target-range" title="Permanent link">&para;</a></h2>
+<p>Bandwidth is not the cost to watch - ARP is. Before the kernel can send a unicast packet it has to resolve the address's MAC with ARP. An address in <code>AUTO_START_EFB_TARGET_IPS</code> with no device behind it never answers, so while GPS data is flowing the kernel keeps asking: about one ARP broadcast per second for every unused address. A range over a whole /24 DHCP scope puts 100+ ARP broadcasts per second onto the sim's VLAN.</p>
+<p>Keep the range and the DHCP pool small, and make them match:</p>
+<ul>
+<li><strong>Range = DHCP pool.</strong> Cover exactly the sim VLAN's DHCP pool - a wider range only adds unanswered ARP, and an iPad leased outside the range gets no feed.</li>
+<li><strong>Fleet standard:</strong> a 16-address pool, <code>10.200.10X.100</code>-<code>10.200.10X.115</code> on each sim's VLAN, with a <strong>1-hour DHCP lease</strong>.</li>
+<li><strong>Why the short lease:</strong> crews and their iPads rotate through each sim, and a short lease returns a departed iPad's address to the pool within the hour - that is what stops a 16-address pool running out. With at most 5 devices on a sim at once, 16 addresses leave ample headroom.</li>
+</ul>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>AUTO_START_EFB_TARGET_IPS=10.200.105.100-10.200.105.115
+</span></code></pre></div>
+<p>16 packets per tick, and at most about 16 ARP broadcasts per second when no iPad is connected (fewer as iPads join), instead of 100+ for a whole-scope range.</p>
 <h2 id="worked-examples">Worked examples<a class="headerlink" href="#worked-examples" title="Permanent link">&para;</a></h2>
 <h3 id="single-ipad">Single iPad<a class="headerlink" href="#single-ipad" title="Permanent link">&para;</a></h3>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>AUTO_START_EFB_TARGET_IPS=10.200.40.198
+<div class="language-text highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>AUTO_START_EFB_TARGET_IPS=10.200.40.198
 </span></code></pre></div>
 <p>One packet per tick to <code>10.200.40.198</code>.</p>
 <h3 id="three-named-ipads">Three named iPads<a class="headerlink" href="#three-named-ipads" title="Permanent link">&para;</a></h3>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>AUTO_START_EFB_TARGET_IPS=10.200.40.198, 10.200.40.199, 10.200.40.200
+<div class="language-text highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>AUTO_START_EFB_TARGET_IPS=10.200.40.198, 10.200.40.199, 10.200.40.200
 </span></code></pre></div>
 <p>Three packets per tick. Whitespace optional but readable.</p>
 <h3 id="whole-training-room-block">Whole training-room block<a class="headerlink" href="#whole-training-room-block" title="Permanent link">&para;</a></h3>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>AUTO_START_EFB_TARGET_IPS=10.200.40.10-10.200.40.30
+<div class="language-text highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>AUTO_START_EFB_TARGET_IPS=10.200.40.10-10.200.40.30
 </span></code></pre></div>
 <p>21 packets per tick. Useful when every iPad in the room runs Garmin Pilot and no one has fixed which IP they're getting from DHCP.</p>
 <h3 id="mixed-a-few-named-ipads-plus-a-backup-range">Mixed: a few named iPads plus a backup range<a class="headerlink" href="#mixed-a-few-named-ipads-plus-a-backup-range" title="Permanent link">&para;</a></h3>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>AUTO_START_EFB_TARGET_IPS=10.200.40.198, 10.200.40.199, 10.200.50.10-10.200.50.20
+<div class="language-text highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>AUTO_START_EFB_TARGET_IPS=10.200.40.198, 10.200.40.199, 10.200.50.10-10.200.50.20
 </span></code></pre></div>
 <p>13 packets per tick: 2 explicit + 11 in the range.</p>
 <h3 id="single-ip-range-degenerate-but-valid">Single-IP "range" (degenerate but valid)<a class="headerlink" href="#single-ip-range-degenerate-but-valid" title="Permanent link">&para;</a></h3>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>AUTO_START_EFB_TARGET_IPS=10.200.40.198-10.200.40.198
+<div class="language-text highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>AUTO_START_EFB_TARGET_IPS=10.200.40.198-10.200.40.198
 </span></code></pre></div>
 <p>One packet per tick. Functionally identical to just <code>10.200.40.198</code>, but legal syntax.</p>
 <h2 id="when-to-use-broadcast-instead">When to use broadcast instead<a class="headerlink" href="#when-to-use-broadcast-instead" title="Permanent link">&para;</a></h2>
@@ -2288,10 +2311,10 @@
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.instant", "navigation.tracking", "navigation.sections", "navigation.expand", "navigation.top", "toc.integrate", "search.suggest", "search.highlight", "content.code.copy", "content.tabs.link"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.instant", "navigation.tracking", "navigation.sections", "navigation.expand", "navigation.top", "toc.integrate", "search.suggest", "search.highlight", "content.code.copy", "content.tabs.link"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>
