@@ -66,6 +66,7 @@ environment:
 ```
 
 For multiple iPads or DHCP scopes, see [IP Range Parsing](ip-range-parsing.md) - same field, more powerful syntax.
+Keep any range small and matched to the sim's DHCP pool - see [Sizing the target range](ip-range-parsing.md#sizing-the-target-range).
 
 ### On the iPad
 

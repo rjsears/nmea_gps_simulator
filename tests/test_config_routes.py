@@ -127,6 +127,56 @@ class TestNetworkConfig:
         assert state.network.target_ip == "192.168.1.100"
         assert state.network.port == 15000
 
+    def test_update_network_preserves_omitted_efb_fields(self, auth_client):
+        """A save that omits EFB fields must not reset them to defaults."""
+        state = get_app_state()
+        state.network.efb_target_ips = "10.200.105.100-10.200.105.115"
+        state.network.foreflight_sim_name = "CL350"
+
+        response = auth_client.post(
+            "/api/config/network",
+            json={
+                "protocol": "udp",
+                "port": 12000,
+                "efb_enabled": True,
+                "efb_ip_enabled": True,
+            },
+        )
+        assert response.status_code == 200
+
+        state = get_app_state()
+        assert state.network.efb_target_ips == "10.200.105.100-10.200.105.115"
+        assert state.network.foreflight_sim_name == "CL350"
+        assert state.network.efb_enabled is True
+        assert state.network.efb_ip_enabled is True
+
+    def test_update_network_applies_fields_that_are_sent(self, auth_client):
+        """A field present in the request replaces the current value."""
+        state = get_app_state()
+        state.network.efb_target_ips = "10.200.105.100-10.200.105.115"
+
+        response = auth_client.post(
+            "/api/config/network",
+            json={"efb_target_ips": "10.200.106.100-10.200.106.115"},
+        )
+        assert response.status_code == 200
+
+        assert get_app_state().network.efb_target_ips == "10.200.106.100-10.200.106.115"
+
+    def test_update_network_merges_only_sent_fields(self, auth_client):
+        """Fields absent from the request keep their current values."""
+        state = get_app_state()
+        state.network.efb_target_ips = "10.200.105.10-10.200.105.20"
+        state.network.port = 15000
+
+        response = auth_client.post("/api/config/network", json={"protocol": "tcp"})
+        assert response.status_code == 200
+
+        state = get_app_state()
+        assert state.network.protocol == "tcp"
+        assert state.network.port == 15000
+        assert state.network.efb_target_ips == "10.200.105.10-10.200.105.20"
+
 
 class TestNmeaConfig:
     """Tests for NMEA configuration endpoint."""

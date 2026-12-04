@@ -11,17 +11,42 @@
 
 """Tests for EFB (ForeFlight/Garmin Pilot) sender."""
 
+from types import SimpleNamespace
+
 import pytest
 from unittest.mock import patch, MagicMock
 
+from backend.network import foreflight
 from backend.network.foreflight import (
     EFBSender,
     ForeFlightSender,
+    EFB_MIN_SEND_INTERVAL,
     EFB_PORT,
     FEET_TO_METERS,
     KNOTS_TO_MS,
     parse_ip_list,
 )
+
+
+@pytest.fixture
+def frozen_clock(monkeypatch):
+    """Replace the foreflight module's time source with a controllable clock.
+
+    Only the foreflight module's reference to ``time`` is swapped, so nothing
+    else in the process sees the frozen clock.
+    """
+    clock = {"now": 0.0}
+    monkeypatch.setattr(
+        foreflight, "time", SimpleNamespace(monotonic=lambda: clock["now"])
+    )
+    return clock
+
+
+def _send(sender: EFBSender) -> bool:
+    """Send a fixed position through the sender."""
+    return sender.send(
+        lat=33.0, lon=-117.0, altitude_ft=5000, heading=90, speed_kts=150
+    )
 
 
 class TestEFBSender:
@@ -168,6 +193,75 @@ class TestEFBSender:
             sender.close()
             mock_socket.close.assert_called_once()
             assert sender._socket is None
+
+
+class TestEFBRateCap:
+    """Tests for the ~1 Hz cap on EFB output."""
+
+    def test_min_interval_default(self):
+        """The default cap is just under one second."""
+        assert EFB_MIN_SEND_INTERVAL == 0.9
+        with patch("socket.socket"):
+            assert EFBSender().min_interval == EFB_MIN_SEND_INTERVAL
+
+    def test_first_send_always_goes_out(self, frozen_clock):
+        """The first send is never rate-limited, even at monotonic time 0."""
+        mock_socket = MagicMock()
+        with patch("socket.socket", return_value=mock_socket):
+            sender = EFBSender(sim_name="Test", broadcast=True)
+            assert _send(sender) is True
+
+        assert mock_socket.sendto.call_count == 1
+
+    def test_second_send_within_interval_is_skipped(self, frozen_clock):
+        """A send within min_interval of the last attempt sends nothing."""
+        frozen_clock["now"] = 100.0
+        mock_socket = MagicMock()
+        with patch("socket.socket", return_value=mock_socket):
+            sender = EFBSender(sim_name="Test", broadcast=True)
+            assert _send(sender) is True
+            assert _send(sender) is False
+            frozen_clock["now"] = 100.5
+            assert _send(sender) is False
+
+        assert mock_socket.sendto.call_count == 1
+
+    def test_send_resumes_after_interval(self, frozen_clock):
+        """Once min_interval has elapsed the next send goes out."""
+        frozen_clock["now"] = 100.0
+        mock_socket = MagicMock()
+        with patch("socket.socket", return_value=mock_socket):
+            sender = EFBSender(sim_name="Test", broadcast=True)
+            assert _send(sender) is True
+            assert _send(sender) is False
+            frozen_clock["now"] = 101.0
+            assert _send(sender) is True
+
+        assert mock_socket.sendto.call_count == 2
+
+    def test_min_interval_zero_disables_cap(self, frozen_clock):
+        """min_interval=0 sends every time."""
+        frozen_clock["now"] = 100.0
+        mock_socket = MagicMock()
+        with patch("socket.socket", return_value=mock_socket):
+            sender = EFBSender(sim_name="Test", broadcast=True, min_interval=0)
+            assert _send(sender) is True
+            assert _send(sender) is True
+            assert _send(sender) is True
+
+        assert mock_socket.sendto.call_count == 3
+
+    def test_failed_send_still_starts_interval(self, frozen_clock):
+        """A failing destination cannot cause a tight retry loop."""
+        frozen_clock["now"] = 100.0
+        mock_socket = MagicMock()
+        mock_socket.sendto.side_effect = OSError("Network unreachable")
+        with patch("socket.socket", return_value=mock_socket):
+            sender = EFBSender(sim_name="Test", broadcast=True)
+            assert _send(sender) is False
+            assert _send(sender) is False
+
+        assert mock_socket.sendto.call_count == 1
 
 
 class TestBackwardsCompatibility:

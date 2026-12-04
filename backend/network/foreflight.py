@@ -22,11 +22,13 @@ Reference: ForeFlight Simulator GPS Integration
 
 import socket
 import logging
+import time
 
 logger = logging.getLogger(__name__)
 
 # EFB constants
 EFB_PORT = 49002
+EFB_MIN_SEND_INTERVAL = 0.9  # seconds: caps XGPS at ~1 Hz; < 1.0 so a 1 Hz send loop with jitter is never halved
 
 
 def parse_ip_list(ip_string: str) -> list[str]:
@@ -111,6 +113,9 @@ class EFBSender:
     Supports sending to multiple destinations simultaneously:
     - Broadcast for ForeFlight
     - Specific IP addresses for Garmin Pilot
+
+    Output is capped at roughly 1 Hz (see EFB_MIN_SEND_INTERVAL) regardless
+    of how often send() is called.
     """
 
     def __init__(
@@ -118,6 +123,7 @@ class EFBSender:
         sim_name: str = "LOFT GPS",
         broadcast: bool = False,
         target_ips: list[str] | None = None,
+        min_interval: float = EFB_MIN_SEND_INTERVAL,
     ):
         """Initialize EFB sender.
 
@@ -125,10 +131,13 @@ class EFBSender:
             sim_name: Simulator name shown in EFB app (e.g., "CL350", "ULTRA")
             broadcast: If True, send to broadcast address (ForeFlight)
             target_ips: List of specific IP addresses (Garmin Pilot)
+            min_interval: Minimum seconds between sends; 0 disables the cap
         """
         self.sim_name = sim_name
         self.broadcast = broadcast
         self.target_ips = target_ips or []
+        self.min_interval = min_interval
+        self._last_send_attempt = float("-inf")
         self._socket: socket.socket | None = None
         self._setup_socket()
 
@@ -198,11 +207,20 @@ class EFBSender:
             speed_kts: Ground speed in knots
 
         Returns:
-            True if sent successfully to at least one destination
+            True if sent successfully to at least one destination; False if
+            nothing was sent (including when skipped by the rate cap)
         """
         if not self._socket:
             logger.error("EFB socket not initialized")
             return False
+
+        # Rate cap (~1 Hz): skip if the last attempt was too recent
+        now = time.monotonic()
+        if self.min_interval > 0 and now - self._last_send_attempt < self.min_interval:
+            logger.debug("EFB XGPS skipped: rate cap")
+            return False
+        # Record before sending so a failing destination can't cause a tight retry loop
+        self._last_send_attempt = now
 
         message = self.create_xgps_message(lat, lon, altitude_ft, heading, speed_kts)
         success = False

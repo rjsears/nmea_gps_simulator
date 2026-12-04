@@ -316,7 +316,7 @@ class RebroadcasterRunner:
 
         # Send to EFB apps if configured
         if self._efb_sender:
-            logger.info(
+            logger.debug(
                 f"Sending to EFB: lat={lat}, lon={lon}, alt={altitude_ft}, hdg={heading}, spd={speed_kts}"
             )
             self._efb_sender.send(

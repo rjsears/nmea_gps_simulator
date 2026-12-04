@@ -63,6 +63,24 @@ For each tick, the EFB sender:
 
 So a list of 10 IPs means 10 `sendto` calls per tick. At 1 Hz that's 10 packets/sec - trivial bandwidth.
 
+XGPS output is capped at about one packet per second per destination, however fast the upstream GPS source feeds the emulator, so these per-tick numbers hold in every mode.
+
+## Sizing the target range
+
+Bandwidth is not the cost to watch - ARP is. Before the kernel can send a unicast packet it has to resolve the address's MAC with ARP. An address in `AUTO_START_EFB_TARGET_IPS` with no device behind it never answers, so while GPS data is flowing the kernel keeps asking: about one ARP broadcast per second for every unused address. A range over a whole /24 DHCP scope puts 100+ ARP broadcasts per second onto the sim's VLAN.
+
+Keep the range and the DHCP pool small, and make them match:
+
+- **Range = DHCP pool.** Cover exactly the sim VLAN's DHCP pool - a wider range only adds unanswered ARP, and an iPad leased outside the range gets no feed.
+- **Fleet standard:** a 16-address pool, `10.200.10X.100`-`10.200.10X.115` on each sim's VLAN, with a **1-hour DHCP lease**.
+- **Why the short lease:** crews and their iPads rotate through each sim, and a short lease returns a departed iPad's address to the pool within the hour - that is what stops a 16-address pool running out. With at most 5 devices on a sim at once, 16 addresses leave ample headroom.
+
+```
+AUTO_START_EFB_TARGET_IPS=10.200.105.100-10.200.105.115
+```
+
+16 packets per tick, and at most about 16 ARP broadcasts per second when no iPad is connected (fewer as iPads join), instead of 100+ for a whole-scope range.
+
 ## Worked examples
 
 ### Single iPad

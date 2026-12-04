@@ -42,9 +42,16 @@ async def update_network(
     config: NetworkConfig,
     user: str = Depends(get_current_user),
 ) -> dict:
-    """Update network configuration."""
+    """Update network configuration.
+
+    Only the fields present in the request are applied; absent fields keep
+    their current values instead of being reset to model defaults, so a
+    partial update cannot silently clear settings it did not mention.
+    """
     state = get_app_state()
-    state.network = config
+    state.network = state.network.model_copy(
+        update=config.model_dump(exclude_unset=True)
+    )
     return {"success": True}
 
 
